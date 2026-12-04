@@ -1,0 +1,715 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // GLOBAL SAFETY NET: DEFAULT DENY ALL UNMATCHED PATHS
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // REUSABLE PRIMITIVE & ACCESS CONTROL HELPERS
+    // =========================================================================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isAuthenticated() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string &&
+        id.size() >= 1 &&
+        id.size() <= 128 &&
+        id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function hasOnlyAllowedFields(data, requiredFields, allowedFields) {
+      return data.keys().hasAll(requiredFields) &&
+        data.keys().hasOnly(allowedFields);
+    }
+
+    function isImmutableFieldUnchanged(field) {
+      return incoming()[field] == existing()[field];
+    }
+
+    // Platform-level Master Creator check from trusted Firestore user document.
+    // Never uses custom claims. Strictly platform-scoped; does NOT grant
+    // automatic group admin or financial approval privileges.
+    function isMasterCreator() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.globalRole == 'master_creator' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.kycStatus != 'blocked';
+    }
+
+    function isAuthorizedOrganizationMember(orgId) {
+      return isVerifiedUser() &&
+        isValidId(orgId) &&
+        exists(/databases/$(database)/documents/organizations/$(orgId)) &&
+        get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid &&
+        get(/databases/$(database)/documents/organizations/$(orgId)).data.status == 'active';
+    }
+
+    // Master Gate: Group existence + active membership document for caller.
+    function getGroupMembership(groupId) {
+      return get(/databases/$(database)/documents/groups/$(groupId)/memberships/$(request.auth.uid)).data;
+    }
+
+    function isGroupActive(groupId) {
+      return isValidId(groupId) &&
+        exists(/databases/$(database)/documents/groups/$(groupId)) &&
+        get(/databases/$(database)/documents/groups/$(groupId)).data.status == 'active';
+    }
+
+    function isGroupMember(groupId) {
+      return isAuthenticated() &&
+        isValidId(groupId) &&
+        exists(/databases/$(database)/documents/groups/$(groupId)) &&
+        exists(/databases/$(database)/documents/groups/$(groupId)/memberships/$(request.auth.uid)) &&
+        getGroupMembership(groupId).status == 'active' &&
+        getGroupMembership(groupId).groupId == groupId &&
+        getGroupMembership(groupId).uid == request.auth.uid;
+    }
+
+    function hasGroupRole(groupId, roles) {
+      return isGroupMember(groupId) &&
+        getGroupMembership(groupId).role in roles;
+    }
+
+    function isGroupAdmin(groupId) {
+      return hasGroupRole(groupId, ['main_admin', 'co_admin']);
+    }
+
+    function isGroupManager(groupId) {
+      return hasGroupRole(groupId, ['manager_1', 'manager_2']);
+    }
+
+    function canReadOwnPassbook(groupId, targetUid) {
+      return isOwner(targetUid) && isGroupMember(groupId);
+    }
+
+    // =========================================================================
+    // ENTITY VALIDATION BLUEPRINTS (ANTI-UPDATE-GAP)
+    // =========================================================================
+    function isValidUserProfile(data, uid) {
+      return hasOnlyAllowedFields(
+          data,
+          ['uid', 'email', 'displayName', 'globalRole', 'kycStatus', 'createdAt', 'updatedAt'],
+          ['uid', 'email', 'displayName', 'photoURL', 'phone', 'globalRole', 'kycStatus', 'createdAt', 'updatedAt']
+        ) &&
+        data.uid is string &&
+        data.uid == uid &&
+        data.uid == request.auth.uid &&
+        isValidId(data.uid) &&
+        data.email is string &&
+        data.email.size() >= 3 &&
+        data.email.size() <= 254 &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 120 &&
+        (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 512)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 24)) &&
+        data.globalRole is string &&
+        data.globalRole.size() <= 32 &&
+        data.globalRole in ['member', 'master_creator'] &&
+        data.kycStatus is string &&
+        data.kycStatus.size() <= 32 &&
+        data.kycStatus in ['pending', 'verified', 'blocked'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrganization(data) {
+      return hasOnlyAllowedFields(
+          data,
+          ['name', 'ownerUid', 'status', 'createdAt'],
+          ['name', 'ownerUid', 'status', 'createdAt', 'updatedAt']
+        ) &&
+        data.name is string &&
+        data.name.size() >= 2 &&
+        data.name.size() <= 160 &&
+        data.ownerUid is string &&
+        isValidId(data.ownerUid) &&
+        data.status is string &&
+        data.status.size() <= 32 &&
+        data.status in ['active', 'suspended'] &&
+        data.createdAt is timestamp &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidGroup(data) {
+      return hasOnlyAllowedFields(
+          data,
+          ['code', 'inviteCode', 'name', 'maxMembers', 'durationMonths', 'currentCycle', 'status', 'createdAt'],
+          ['orgId', 'code', 'inviteCode', 'name', 'nameHi', 'receiverName', 'receiverUpi', 'maxMembers', 'durationMonths', 'currentCycle', 'status', 'createdAt', 'updatedAt']
+        ) &&
+        (!('orgId' in data) || (data.orgId is string && isValidId(data.orgId))) &&
+        data.code is string &&
+        data.code.size() >= 2 &&
+        data.code.size() <= 40 &&
+        data.inviteCode is string &&
+        data.inviteCode.size() >= 4 &&
+        data.inviteCode.size() <= 32 &&
+        data.inviteCode.matches('^[A-Z0-9\\-]+$') &&
+        data.name is string &&
+        data.name.size() >= 2 &&
+        data.name.size() <= 160 &&
+        (!('nameHi' in data) || (data.nameHi is string && data.nameHi.size() <= 160)) &&
+        (!('receiverName' in data) || (data.receiverName is string && data.receiverName.size() <= 120)) &&
+        (!('receiverUpi' in data) || (data.receiverUpi is string && data.receiverUpi.size() <= 120)) &&
+        data.maxMembers is int &&
+        data.maxMembers >= 2 &&
+        data.maxMembers <= 500 &&
+        data.durationMonths is int &&
+        data.durationMonths >= 1 &&
+        data.durationMonths <= 120 &&
+        data.currentCycle is int &&
+        data.currentCycle >= 0 &&
+        data.currentCycle <= data.durationMonths &&
+        data.status is string &&
+        data.status.size() <= 32 &&
+        data.status in ['draft', 'active', 'closed'] &&
+        data.createdAt is timestamp &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidInstallmentSchedule(data, groupId, cycleNo) {
+      return hasOnlyAllowedFields(
+          data,
+          ['groupId', 'cycleNo', 'dueDate', 'baseAmount', 'lateFee', 'graceDays', 'status', 'createdAt', 'updatedAt'],
+          ['groupId', 'cycleNo', 'dueDate', 'baseAmount', 'lateFee', 'graceDays', 'status', 'createdAt', 'updatedAt']
+        ) &&
+        data.groupId is string &&
+        data.groupId == groupId &&
+        isValidId(data.groupId) &&
+        data.cycleNo is int &&
+        data.cycleNo >= 1 &&
+        data.cycleNo <= 120 &&
+        cycleNo == string(data.cycleNo) &&
+        data.dueDate is string &&
+        data.dueDate.size() >= 4 &&
+        data.dueDate.size() <= 40 &&
+        (data.baseAmount is int || data.baseAmount is float) &&
+        data.baseAmount > 0 &&
+        data.baseAmount <= 100000000 &&
+        (data.lateFee is int || data.lateFee is float) &&
+        data.lateFee >= 0 &&
+        data.lateFee <= 10000000 &&
+        data.graceDays is int &&
+        data.graceDays >= 0 &&
+        data.graceDays <= 60 &&
+        data.status is string &&
+        data.status.size() <= 32 &&
+        data.status in ['scheduled', 'open', 'closed'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPayment(data, groupId) {
+      return hasOnlyAllowedFields(
+          data,
+          ['groupId', 'memberUid', 'installmentId', 'amount', 'mode', 'utrReference', 'status', 'submittedAt', 'createdAt', 'updatedAt'],
+          ['groupId', 'memberUid', 'installmentId', 'amount', 'mode', 'utrReference', 'proofUrl', 'status', 'submittedAt', 'createdAt', 'updatedAt']
+        ) &&
+        data.groupId is string &&
+        data.groupId == groupId &&
+        isValidId(data.groupId) &&
+        data.memberUid is string &&
+        data.memberUid == request.auth.uid &&
+        isValidId(data.memberUid) &&
+        data.installmentId is string &&
+        isValidId(data.installmentId) &&
+        (data.amount is int || data.amount is float) &&
+        data.amount > 0 &&
+        data.amount <= 100000000 &&
+        data.mode is string &&
+        data.mode.size() <= 16 &&
+        data.mode in ['UPI', 'IMPS', 'NEFT', 'RTGS', 'Cash'] &&
+        data.utrReference is string &&
+        data.utrReference.size() >= 3 &&
+        data.utrReference.size() <= 80 &&
+        (!('proofUrl' in data) || (data.proofUrl is string && data.proofUrl.size() <= 512)) &&
+        data.status is string &&
+        data.status.size() <= 32 &&
+        data.status in ['pending_verification', 'approved', 'rejected'] &&
+        data.submittedAt is timestamp &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWithdrawal(data, groupId) {
+      return hasOnlyAllowedFields(
+          data,
+          ['groupId', 'memberUid', 'claimType', 'requestedAmount', 'reason', 'status', 'createdAt', 'updatedAt'],
+          ['groupId', 'memberUid', 'claimType', 'requestedAmount', 'reason', 'status', 'dualApprovalRequestId', 'createdAt', 'updatedAt']
+        ) &&
+        data.groupId is string &&
+        data.groupId == groupId &&
+        isValidId(data.groupId) &&
+        data.memberUid is string &&
+        data.memberUid == request.auth.uid &&
+        isValidId(data.memberUid) &&
+        data.claimType is string &&
+        data.claimType.size() <= 32 &&
+        data.claimType in ['advance', 'prized_payout', 'maturity'] &&
+        (data.requestedAmount is int || data.requestedAmount is float) &&
+        data.requestedAmount > 0 &&
+        data.requestedAmount <= 100000000 &&
+        data.reason is string &&
+        data.reason.size() >= 3 &&
+        data.reason.size() <= 300 &&
+        data.status is string &&
+        data.status.size() <= 32 &&
+        data.status in ['pending_dual_approval', 'first_approval_received', 'approved', 'disbursed', 'rejected', 'cancelled'] &&
+        (!('dualApprovalRequestId' in data) || (data.dualApprovalRequestId is string && isValidId(data.dualApprovalRequestId))) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInvitation(data) {
+      return hasOnlyAllowedFields(
+          data,
+          ['groupId', 'inviteCode', 'requestedByUid', 'status', 'createdAt'],
+          ['groupId', 'inviteCode', 'requestedByUid', 'status', 'createdAt']
+        ) &&
+        data.groupId is string &&
+        isValidId(data.groupId) &&
+        data.inviteCode is string &&
+        data.inviteCode.size() >= 4 &&
+        data.inviteCode.size() <= 32 &&
+        data.inviteCode.matches('^[A-Z0-9\\-]+$') &&
+        data.requestedByUid is string &&
+        data.requestedByUid == request.auth.uid &&
+        isValidId(data.requestedByUid) &&
+        data.status is string &&
+        data.status.size() <= 32 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return hasOnlyAllowedFields(
+          data,
+          ['recipientUid', 'title', 'read', 'createdAt'],
+          ['recipientUid', 'title', 'body', 'read', 'createdAt']
+        ) &&
+        data.recipientUid is string &&
+        isValidId(data.recipientUid) &&
+        data.title is string &&
+        data.title.size() >= 1 &&
+        data.title.size() <= 160 &&
+        (!('body' in data) || (data.body is string && data.body.size() <= 1000)) &&
+        data.read is bool &&
+        data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // 3A. USERS COLLECTION: users/{uid}
+    // =========================================================================
+    match /users/{uid} {
+      // PII strictly isolated to document owner or platform Master Creator.
+      allow get: if isAuthenticated() &&
+        isValidId(uid) &&
+        (isOwner(uid) || isMasterCreator());
+
+      // Never expose user directory listing to clients.
+      allow list: if false;
+
+      // Client profile bootstrap: strictly self-owned, verified email matching token,
+      // locked to globalRole='member' and kycStatus='pending'.
+      allow create: if isVerifiedUser() &&
+        isValidId(uid) &&
+        isOwner(uid) &&
+        isValidUserProfile(incoming(), uid) &&
+        ('email' in request.auth.token) &&
+        incoming().email == request.auth.token.email &&
+        incoming().globalRole == 'member' &&
+        incoming().kycStatus == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      // Action-Based Update: Owner may update only non-privileged profile metadata
+      // unless account is in terminal 'blocked' KYC status.
+      allow update: if isVerifiedUser() &&
+        isValidId(uid) &&
+        isOwner(uid) &&
+        isValidUserProfile(incoming(), uid) &&
+        existing().kycStatus != 'blocked' &&
+        isImmutableFieldUnchanged('uid') &&
+        isImmutableFieldUnchanged('email') &&
+        isImmutableFieldUnchanged('globalRole') &&
+        isImmutableFieldUnchanged('kycStatus') &&
+        isImmutableFieldUnchanged('createdAt') &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'phone', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 3B. ORGANIZATIONS COLLECTION: organizations/{orgId}
+    // =========================================================================
+    match /organizations/{orgId} {
+      allow get: if isAuthenticated() &&
+        isValidId(orgId) &&
+        (existing().ownerUid == request.auth.uid || isMasterCreator());
+
+      // Secure resource-bound list query (zero get()/exists() calls).
+      allow list: if isAuthenticated() &&
+        existing().ownerUid == request.auth.uid;
+
+      // Organization provisioning is backend-controlled (Phase D2).
+      allow create: if false;
+
+      // Action-Based Update: Active org owner may update organization name only.
+      allow update: if isVerifiedUser() &&
+        isValidId(orgId) &&
+        isValidOrganization(incoming()) &&
+        existing().ownerUid == request.auth.uid &&
+        existing().status == 'active' &&
+        isImmutableFieldUnchanged('ownerUid') &&
+        isImmutableFieldUnchanged('status') &&
+        isImmutableFieldUnchanged('createdAt') &&
+        ('updatedAt' in incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 3C. GROUPS COLLECTION: groups/{groupId}
+    // =========================================================================
+    match /groups/{groupId} {
+      // Active members or platform Master Creator (read-only oversight) may fetch group metadata.
+      allow get: if isAuthenticated() &&
+        isValidId(groupId) &&
+        (isGroupMember(groupId) || isMasterCreator());
+
+      // Prevent unauthorized group enumeration.
+      allow list: if false;
+
+      // Group creation & initial admin bootstrap handled via Phase D2 backend.
+      allow create: if false;
+
+      // Action-Based Update: Group Admin may update display metadata only
+      // on non-closed groups. Receiver UPI/account details (receiverName, receiverUpi)
+      // and financial/quota/status changes require Phase D2 two-distinct-admin dual approval.
+      allow update: if isVerifiedUser() &&
+        isValidId(groupId) &&
+        isValidGroup(incoming()) &&
+        existing().status != 'closed' &&
+        isImmutableFieldUnchanged('code') &&
+        isImmutableFieldUnchanged('inviteCode') &&
+        isImmutableFieldUnchanged('maxMembers') &&
+        isImmutableFieldUnchanged('durationMonths') &&
+        isImmutableFieldUnchanged('currentCycle') &&
+        isImmutableFieldUnchanged('status') &&
+        isImmutableFieldUnchanged('createdAt') &&
+        (!('orgId' in existing()) || isImmutableFieldUnchanged('orgId')) &&
+        (!('receiverName' in existing()) || isImmutableFieldUnchanged('receiverName')) &&
+        (!('receiverUpi' in existing()) || isImmutableFieldUnchanged('receiverUpi')) &&
+        ('updatedAt' in incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nameHi', 'updatedAt']) &&
+        isGroupAdmin(groupId);
+
+      allow delete: if false;
+
+      // =======================================================================
+      // 3D. GROUP MEMBERSHIPS: groups/{groupId}/memberships/{uid}
+      // =======================================================================
+      match /memberships/{uid} {
+        allow get: if isAuthenticated() &&
+          isValidId(groupId) &&
+          isValidId(uid) &&
+          (
+            (isOwner(uid) && exists(/databases/$(database)/documents/groups/$(groupId))) ||
+            isGroupAdmin(groupId) ||
+            isGroupManager(groupId)
+          );
+
+        allow list: if false;
+
+        // Strictly backend-controlled (Phase D2 dual-admin approval & role quotas).
+        allow create, update, delete: if false;
+      }
+
+      // =======================================================================
+      // 3E. INSTALLMENT SCHEDULES: groups/{groupId}/installmentSchedules/{cycleNo}
+      // Governance Note (Phase D1.1): Single Group Admin create/update on non-closed
+      // schedules is preserved for schedule templates only (cannot alter generated
+      // installments, accountingEntries, or ledgers). Sensitive amount/fee edits
+      // are recommended to migrate to Phase D2 Cloud Functions with dual approval.
+      // =======================================================================
+      match /installmentSchedules/{cycleNo} {
+        allow get: if isAuthenticated() &&
+          isValidId(groupId) &&
+          isValidId(cycleNo) &&
+          isGroupMember(groupId);
+
+        allow list: if false;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(groupId) &&
+          isValidId(cycleNo) &&
+          isValidInstallmentSchedule(incoming(), groupId, cycleNo) &&
+          incoming().status in ['scheduled', 'open'] &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isGroupAdmin(groupId);
+
+        allow update: if isVerifiedUser() &&
+          isValidId(groupId) &&
+          isValidId(cycleNo) &&
+          isValidInstallmentSchedule(incoming(), groupId, cycleNo) &&
+          existing().status != 'closed' &&
+          isImmutableFieldUnchanged('groupId') &&
+          isImmutableFieldUnchanged('cycleNo') &&
+          isImmutableFieldUnchanged('createdAt') &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['dueDate', 'baseAmount', 'lateFee', 'graceDays', 'status', 'updatedAt']) &&
+          isGroupAdmin(groupId);
+
+        allow delete: if false;
+      }
+
+      // =======================================================================
+      // 3F. INSTALLMENTS: groups/{groupId}/installments/{installmentId}
+      // =======================================================================
+      match /installments/{installmentId} {
+        allow get: if isAuthenticated() &&
+          isValidId(groupId) &&
+          isValidId(installmentId) &&
+          isGroupMember(groupId) &&
+          (
+            existing().memberUid == request.auth.uid ||
+            isGroupAdmin(groupId) ||
+            isGroupManager(groupId)
+          );
+
+        allow list: if false;
+
+        // Installment generation & status transitions are strictly backend-controlled.
+        allow create, update, delete: if false;
+      }
+
+      // =======================================================================
+      // 3G. PAYMENTS: groups/{groupId}/payments/{paymentId}
+      // =======================================================================
+      match /payments/{paymentId} {
+        allow get: if isAuthenticated() &&
+          isValidId(groupId) &&
+          isValidId(paymentId) &&
+          isGroupMember(groupId) &&
+          (
+            existing().memberUid == request.auth.uid ||
+            isGroupAdmin(groupId) ||
+            isGroupManager(groupId)
+          );
+
+        allow list: if false;
+
+        // Active member may submit own payment proof for own payable installment
+        // inside an active group only. Status MUST be 'pending_verification';
+        // approval & ledger posting occur in Phase D2.
+        allow create: if isVerifiedUser() &&
+          isValidId(groupId) &&
+          isValidId(paymentId) &&
+          isValidPayment(incoming(), groupId) &&
+          incoming().status == 'pending_verification' &&
+          incoming().submittedAt == request.time &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isGroupActive(groupId) &&
+          isGroupMember(groupId) &&
+          exists(/databases/$(database)/documents/groups/$(groupId)/installments/$(incoming().installmentId)) &&
+          get(/databases/$(database)/documents/groups/$(groupId)/installments/$(incoming().installmentId)).data.memberUid == request.auth.uid &&
+          get(/databases/$(database)/documents/groups/$(groupId)/installments/$(incoming().installmentId)).data.status in ['due', 'rejected', 'overdue'];
+
+        // Prevents self-approval and post-submission financial tampering.
+        allow update, delete: if false;
+      }
+
+      // =======================================================================
+      // 3H. WITHDRAWALS: groups/{groupId}/withdrawals/{withdrawalId}
+      // =======================================================================
+      match /withdrawals/{withdrawalId} {
+        // Private withdrawal records: owning member or Group Admin ONLY (Managers denied).
+        allow get: if isAuthenticated() &&
+          isValidId(groupId) &&
+          isValidId(withdrawalId) &&
+          isGroupMember(groupId) &&
+          (
+            existing().memberUid == request.auth.uid ||
+            isGroupAdmin(groupId)
+          );
+
+        allow list: if false;
+
+        // Active member may submit own withdrawal request for an active group
+        // in initial pending state only.
+        allow create: if isVerifiedUser() &&
+          isValidId(groupId) &&
+          isValidId(withdrawalId) &&
+          isValidWithdrawal(incoming(), groupId) &&
+          incoming().status == 'pending_dual_approval' &&
+          !('dualApprovalRequestId' in incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isGroupActive(groupId) &&
+          isGroupMember(groupId);
+
+        // Dual-admin approval and disbursement occur solely in Phase D2 backend transactions.
+        allow update, delete: if false;
+      }
+
+      // =======================================================================
+      // 3I. DUAL APPROVAL REQUESTS: groups/{groupId}/approvalRequests/{requestId}
+      // =======================================================================
+      match /approvalRequests/{requestId} {
+        // Strictly Group Admins only; Managers, Members, and Master Creator denied.
+        allow get: if isAuthenticated() &&
+          isValidId(groupId) &&
+          isValidId(requestId) &&
+          isGroupAdmin(groupId);
+
+        allow list: if false;
+
+        // Atomic 2-Admin distinct-UID approval workflow enforced exclusively in Phase D2 backend.
+        allow create, update, delete: if false;
+      }
+
+      // =======================================================================
+      // 3J. ACCOUNTING ENTRIES: groups/{groupId}/accountingEntries/{entryId}
+      // =======================================================================
+      match /accountingEntries/{entryId} {
+        allow get: if isAuthenticated() &&
+          isValidId(groupId) &&
+          isValidId(entryId) &&
+          isGroupMember(groupId) &&
+          (
+            existing().accountUid == request.auth.uid ||
+            isGroupAdmin(groupId)
+          );
+
+        allow list: if false;
+
+        // Immutable append-only double-entry ledger; backend-created only, never edited or deleted.
+        allow create, update, delete: if false;
+      }
+
+      // =======================================================================
+      // 3K. LEDGERS / MEMBER PASSBOOKS: groups/{groupId}/ledgers/{uid}
+      // =======================================================================
+      match /ledgers/{uid} {
+        // Strict private passbook boundary: own ledger (active member) or Group Admin only.
+        allow get: if isAuthenticated() &&
+          isValidId(groupId) &&
+          isValidId(uid) &&
+          (canReadOwnPassbook(groupId, uid) || isGroupAdmin(groupId));
+
+        // Prevent cross-member passbook scraping.
+        allow list: if false;
+
+        // Balances are exclusively backend-calculated.
+        allow create, update, delete: if false;
+      }
+    }
+
+    // =========================================================================
+    // INVITATIONS COLLECTION: invitations/{inviteId}
+    // =========================================================================
+    match /invitations/{inviteId} {
+      allow get: if isAuthenticated() &&
+        isValidId(inviteId) &&
+        (
+          existing().requestedByUid == request.auth.uid ||
+          isGroupAdmin(existing().groupId)
+        );
+
+      // Secure resource-bound list query (zero get()/exists() calls).
+      allow list: if isAuthenticated() &&
+        existing().requestedByUid == request.auth.uid;
+
+      // Verified user may request to join an active group with a deterministic
+      // invitation ID (<groupId>_<uid>) and matching inviteCode.
+      // Deterministic ID + deny update/delete prevents duplicate requests per
+      // (groupId, uid) pair. Never auto-creates membership; server-side rate
+      // limiting and dual-admin approval require Phase D2 Cloud Functions.
+      allow create: if isVerifiedUser() &&
+        isValidId(inviteId) &&
+        isValidInvitation(incoming()) &&
+        inviteId == incoming().groupId + '_' + request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        isGroupActive(incoming().groupId) &&
+        !exists(/databases/$(database)/documents/groups/$(incoming().groupId)/memberships/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/groups/$(incoming().groupId)).data.inviteCode == incoming().inviteCode;
+
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // 3L. NOTIFICATIONS COLLECTION: notifications/{notificationId}
+    // =========================================================================
+    match /notifications/{notificationId} {
+      allow get: if isAuthenticated() &&
+        isValidId(notificationId) &&
+        existing().recipientUid == request.auth.uid;
+
+      // Secure resource-bound list query (zero get()/exists() calls).
+      allow list: if isAuthenticated() &&
+        existing().recipientUid == request.auth.uid;
+
+      allow create: if false;
+
+      // Action-Based Update: Recipient may mark an unread notification as read only.
+      allow update: if isVerifiedUser() &&
+        isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        existing().recipientUid == request.auth.uid &&
+        existing().read == false &&
+        incoming().read == true &&
+        isImmutableFieldUnchanged('recipientUid') &&
+        isImmutableFieldUnchanged('title') &&
+        (!('body' in existing()) || isImmutableFieldUnchanged('body')) &&
+        isImmutableFieldUnchanged('createdAt') &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 3M. AUDIT LOGS COLLECTION: auditLogs/{logId}
+    // =========================================================================
+    match /auditLogs/{logId} {
+      allow get: if isAuthenticated() &&
+        isValidId(logId) &&
+        (existing().actorUid == request.auth.uid || isMasterCreator());
+
+      // Secure resource-bound list query (zero get()/exists() calls).
+      allow list: if isAuthenticated() &&
+        existing().actorUid == request.auth.uid;
+
+      // Strictly immutable, append-only compliance trail written exclusively by backend.
+      allow create, update, delete: if false;
+    }
+  }
+}

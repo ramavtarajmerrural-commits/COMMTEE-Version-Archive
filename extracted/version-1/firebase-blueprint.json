@@ -1,0 +1,683 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated COMMTEE user account profile stored at users/{uid}. Privileged global roles and KYC status cannot be self-assigned by clients.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching document ID"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254,
+          "description": "Verified email address from Firebase Auth"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "User full display name"
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "Optional profile avatar URL"
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Optional E.164 phone number"
+        },
+        "globalRole": {
+          "type": "string",
+          "enum": ["member", "master_creator"],
+          "description": "Platform-wide role; client initialization is restricted strictly to member"
+        },
+        "kycStatus": {
+          "type": "string",
+          "enum": ["pending", "verified", "blocked"],
+          "description": "Account KYC compliance state managed by authorized backend workflows"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of initial profile creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update"
+        }
+      },
+      "required": ["uid", "email", "displayName", "globalRole", "kycStatus", "createdAt", "updatedAt"]
+    },
+    "Organization": {
+      "title": "Organization",
+      "description": "Multi-tenant organization umbrella for committee groups",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "suspended"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "ownerUid", "status", "createdAt"]
+    },
+    "Group": {
+      "title": "Group",
+      "description": "ROSCA / Chit committee group entity; role rosters and financial creation are controlled via trusted backend workflows",
+      "type": "object",
+      "properties": {
+        "orgId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "inviteCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "nameHi": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "receiverName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "receiverUpi": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "maxMembers": {
+          "type": "integer"
+        },
+        "durationMonths": {
+          "type": "integer"
+        },
+        "currentCycle": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "active", "closed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "inviteCode", "name", "maxMembers", "durationMonths", "currentCycle", "status", "createdAt"]
+    },
+    "GroupMembership": {
+      "title": "GroupMembership",
+      "description": "Per-group authoritative membership and role assignment stored at groups/{groupId}/memberships/{uid}. Backend-managed only.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["main_admin", "co_admin", "manager_1", "manager_2", "member"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "pending_approval", "suspended", "removed"]
+        },
+        "memberAccountId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "groupId", "role", "status", "createdAt", "updatedAt"]
+    },
+    "InstallmentSchedule": {
+      "title": "InstallmentSchedule",
+      "description": "Cycle-level installment schedule stored at groups/{groupId}/installmentSchedules/{cycleNo}",
+      "type": "object",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "cycleNo": {
+          "type": "integer"
+        },
+        "dueDate": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 40
+        },
+        "baseAmount": {
+          "type": "number"
+        },
+        "lateFee": {
+          "type": "number"
+        },
+        "graceDays": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["scheduled", "open", "closed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["groupId", "cycleNo", "dueDate", "baseAmount", "lateFee", "graceDays", "status", "createdAt", "updatedAt"]
+    },
+    "Installment": {
+      "title": "Installment",
+      "description": "Member-scoped installment obligation record stored at groups/{groupId}/installments/{installmentId}",
+      "type": "object",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "cycleNo": {
+          "type": "integer"
+        },
+        "baseAmount": {
+          "type": "number"
+        },
+        "lateFee": {
+          "type": "number"
+        },
+        "totalAmount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["due", "submitted", "verified", "rejected", "overdue"]
+        },
+        "dueDate": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["groupId", "memberUid", "cycleNo", "baseAmount", "lateFee", "totalAmount", "status", "dueDate", "createdAt", "updatedAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Member-submitted installment payment proof stored at groups/{groupId}/payments/{paymentId}; verification and posting are backend-controlled",
+      "type": "object",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "installmentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "amount": {
+          "type": "number"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["UPI", "IMPS", "NEFT", "RTGS", "Cash"]
+        },
+        "utrReference": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80
+        },
+        "proofUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending_verification", "approved", "rejected"]
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["groupId", "memberUid", "installmentId", "amount", "mode", "utrReference", "status", "submittedAt", "createdAt", "updatedAt"]
+    },
+    "Withdrawal": {
+      "title": "Withdrawal",
+      "description": "Member withdrawal request stored at groups/{groupId}/withdrawals/{withdrawalId}; approvals and disbursements are backend-controlled",
+      "type": "object",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "claimType": {
+          "type": "string",
+          "enum": ["advance", "prized_payout", "maturity"]
+        },
+        "requestedAmount": {
+          "type": "number"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending_dual_approval", "first_approval_received", "approved", "disbursed", "rejected", "cancelled"]
+        },
+        "dualApprovalRequestId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["groupId", "memberUid", "claimType", "requestedAmount", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "ApprovalRequest": {
+      "title": "ApprovalRequest",
+      "description": "Dual-admin approval workflow record stored at groups/{groupId}/approvalRequests/{requestId}; writes strictly restricted to trusted backend transactions",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actionType": {
+          "type": "string",
+          "enum": [
+            "withdrawal_approval",
+            "advance_withdrawal_approval",
+            "member_joining_approval",
+            "admin_role_change",
+            "manager_role_change",
+            "member_removal",
+            "sensitive_group_config_change"
+          ]
+        },
+        "initiatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requestStatus": {
+          "type": "string",
+          "enum": ["pending", "first_approval_received", "approved", "rejected", "cancelled"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["requestId", "groupId", "actionType", "initiatedByUid", "requestStatus", "createdAt", "updatedAt"]
+    },
+    "AccountingEntry": {
+      "title": "AccountingEntry",
+      "description": "Immutable append-only double-entry accounting posting stored at groups/{groupId}/accountingEntries/{entryId}",
+      "type": "object",
+      "properties": {
+        "entryId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "entryType": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "debit": {
+          "type": "number"
+        },
+        "credit": {
+          "type": "number"
+        },
+        "narration": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["entryId", "groupId", "accountUid", "entryType", "debit", "credit", "narration", "createdAt"]
+    },
+    "Ledger": {
+      "title": "Ledger",
+      "description": "Member-scoped passbook summary and balance ledger stored at groups/{groupId}/ledgers/{uid}; strictly backend-calculated",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberAccountId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "totalCredits": {
+          "type": "number"
+        },
+        "totalDebits": {
+          "type": "number"
+        },
+        "clearBalance": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "groupId", "totalCredits", "totalDebits", "clearBalance", "updatedAt"]
+    },
+    "Invitation": {
+      "title": "Invitation",
+      "description": "Member request to join a committee group via invite code; approval requires dual-admin backend flow",
+      "type": "object",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "inviteCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "requestedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["groupId", "inviteCode", "requestedByUid", "status", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User-scoped system or committee notification",
+      "type": "object",
+      "properties": {
+        "recipientUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["recipientUid", "title", "read", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable append-only compliance and governance audit log entry",
+      "type": "object",
+      "properties": {
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "targetPath": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["actorUid", "action", "targetPath", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profile documents (PII restricted to owner and platform master creator)"
+    },
+    "/organizations/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Multi-tenant organization records"
+    },
+    "/groups/{groupId}": {
+      "schema": { "$ref": "#/entities/Group" },
+      "description": "Committee group master documents"
+    },
+    "/groups/{groupId}/memberships/{uid}": {
+      "schema": { "$ref": "#/entities/GroupMembership" },
+      "description": "Authoritative per-group membership and role documents"
+    },
+    "/groups/{groupId}/installmentSchedules/{cycleNo}": {
+      "schema": { "$ref": "#/entities/InstallmentSchedule" },
+      "description": "Cycle-level installment schedules"
+    },
+    "/groups/{groupId}/installments/{installmentId}": {
+      "schema": { "$ref": "#/entities/Installment" },
+      "description": "Member-scoped installment obligations"
+    },
+    "/groups/{groupId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Member payment proof submissions and verification status"
+    },
+    "/groups/{groupId}/withdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/Withdrawal" },
+      "description": "Member withdrawal requests and dual-approval payout state"
+    },
+    "/groups/{groupId}/approvalRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/ApprovalRequest" },
+      "description": "Dual-admin approval workflow records"
+    },
+    "/groups/{groupId}/accountingEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/AccountingEntry" },
+      "description": "Immutable append-only double-entry accounting ledger postings"
+    },
+    "/groups/{groupId}/ledgers/{uid}": {
+      "schema": { "$ref": "#/entities/Ledger" },
+      "description": "Private member passbook summaries and calculated balances"
+    },
+    "/invitations/{inviteId}": {
+      "schema": { "$ref": "#/entities/Invitation" },
+      "description": "Pending and resolved group join invitations"
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User-scoped notifications"
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable append-only compliance audit logs"
+    }
+  }
+}
