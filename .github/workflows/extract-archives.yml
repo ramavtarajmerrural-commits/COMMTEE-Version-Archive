@@ -1,3 +1,4 @@
+
 name: Extract COMMTEE Archives
 
 on:
@@ -14,19 +15,23 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract all ZIP archives
+      - name: Clean and Extract ZIP Archives
         run: |
+          rm -rf extracted/version-1
+          rm -rf extracted/version-2
+          rm -rf extracted/version-3
+          rm -rf extracted/version-4
+          rm -rf extracted/version-5
+
           mkdir -p extracted/version-1
           mkdir -p extracted/version-2
           mkdir -p extracted/version-3
           mkdir -p extracted/version-4
-          mkdir -p extracted/version-5
 
-          unzip -q commtee-dec-1-2026-12-46-06-am.zip -d extracted/version-1
-          unzip -q commtee-dec-1-2026-8-51-57-pm.zip -d extracted/version-2
-          unzip -q commtee-dec-2-2026-10-56-51-am.zip -d extracted/version-3
-          unzip -q commtee-dec-2-2026-3-59-22-pm.zip -d extracted/version-4
-          unzip -q commtee-dec-2-2026-3-59-22-pm.zip -d extracted/version-5
+          unzip -oq commtee-dec-1-2026-12-46-06-am.zip -d extracted/version-1
+          unzip -oq commtee-dec-1-2026-8-51-57-pm.zip -d extracted/version-2
+          unzip -oq commtee-dec-2-2026-10-56-51-am.zip -d extracted/version-3
+          unzip -oq commtee-dec-2-2026-3-59-22-pm.zip -d extracted/version-4
 
       - name: Commit extracted files
         run: |
