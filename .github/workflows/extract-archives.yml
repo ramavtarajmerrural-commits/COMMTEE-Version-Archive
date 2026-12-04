@@ -20,11 +20,13 @@ jobs:
           mkdir -p extracted/version-2
           mkdir -p extracted/version-3
           mkdir -p extracted/version-4
+          mkdir -p extracted/version-5
 
           unzip -q commtee-dec-1-2026-12-46-06-am.zip -d extracted/version-1
           unzip -q commtee-dec-1-2026-8-51-57-pm.zip -d extracted/version-2
           unzip -q commtee-dec-2-2026-10-56-51-am.zip -d extracted/version-3
           unzip -q commtee-dec-2-2026-3-59-22-pm.zip -d extracted/version-4
+          unzip -q commtee-dec-2-2026-3-59-22-pm.zip -d extracted/version-5
 
       - name: Commit extracted files
         run: |
