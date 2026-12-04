@@ -33,7 +33,7 @@ jobs:
           unzip -oq commtee-dec-1-2026-8-51-57-pm.zip -d extracted/version-2
           unzip -oq commtee-dec-2-2026-10-56-51-am.zip -d extracted/version-3
           unzip -oq commtee-dec-2-2026-3-59-22-pm.zip -d extracted/version-4
-          unzip -oq commtee-dec-2-2026-3-59-22-pm.zip -d extracted/version-5
+          unzip -oq commtee-dec-4-2026-3-60-22-pm.zip -d extracted/version-5
 
       - name: Commit extracted files
         run: |
