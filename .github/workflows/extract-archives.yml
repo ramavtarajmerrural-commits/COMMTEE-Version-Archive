@@ -22,23 +22,26 @@ jobs:
           rm -rf extracted/version-3
           rm -rf extracted/version-4
           rm -rf extracted/version-5
+          rm -rf extracted/version-5-live-backup
 
           mkdir -p extracted/version-1
           mkdir -p extracted/version-2
           mkdir -p extracted/version-3
           mkdir -p extracted/version-4
           mkdir -p extracted/version-5
+          mkdir -p extracted/version-5-live-backup
 
           unzip -oq commtee-dec-1-2026-12-46-06-am.zip -d extracted/version-1
           unzip -oq commtee-dec-1-2026-8-51-57-pm.zip -d extracted/version-2
           unzip -oq commtee-dec-2-2026-10-56-51-am.zip -d extracted/version-3
           unzip -oq commtee-dec-2-2026-3-59-22-pm.zip -d extracted/version-4
           unzip -oq commtee-dec-4-2026-3-60-22-pm.zip -d extracted/version-5
+          unzip -oq COMMTEE_VERSION_5_LIVE_BACKUP_04_DEC_2026.zip -d extracted/version-5-live-backup
 
       - name: Commit extracted files
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add extracted/
-          git commit -m "Extract four COMMTEE archive versions" || echo "No changes to commit"
+          git commit -m "Extract archives and separate live Version 5 backup" || echo "No changes to commit"
           git push
