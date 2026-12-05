@@ -1,0 +1,21 @@
+# Dependencies & Build Output
+node_modules/
+dist/
+.vite/
+
+# Local Environment Overrides (Never commit)
+.env
+.env.local
+.env.*.local
+
+# Private Keys & Admin Credentials (Never commit)
+*serviceAccount*.json
+*adminsdk*.json
+*.pem
+*.key
+
+# Editor & OS Files
+.DS_Store
+.idea/
+.vscode/
+*.log
